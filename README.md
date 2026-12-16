@@ -20,3 +20,19 @@
 - [Профили и обязательные ссылки](docs/roles-and-operations.md)
 - [Скрипт БД V1](api/migrations/001_init.sql)
 - [Дневник практики](docs/daily-reports/day-01.md)
+
+## Быстрый запуск (V1, День 2)
+1. Создать окружение и установить зависимости:
+- ython -m venv venv
+- venv\Scripts\activate
+- python -m pip install fastapi uvicorn pytest httpx
+
+2. Запустить API (отдельное окно, не закрывать):
+- python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+- Проверка: http://127.0.0.1:8000/health и http://127.0.0.1:8000/docs
+
+3. Запустить панель диагностики B (второе окно, при запущенном API):
+- python client_b\diagnostics_panel.py
+
+4. Запустить тесты:
+- python -m pytest api\tests\test_calc.py -v
