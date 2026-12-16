@@ -23,7 +23,7 @@
 
 ## Быстрый запуск (V1, День 2)
 1. Создать окружение и установить зависимости:
-- ython -m venv venv
+- python -m venv venv
 - venv\Scripts\activate
 - python -m pip install fastapi uvicorn pytest httpx
 
