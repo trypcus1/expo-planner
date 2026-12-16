@@ -179,3 +179,17 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Виртуальное окружение
+venv/
+.venv/
+
+# Локальные базы данных
+*.db
+*.sqlite
+*.sqlite3
+api/*.db
+
+# Кэш Python
+__pycache__/
+*.pyc
