@@ -908,3 +908,6 @@ def list_revisions():
         return {"revisions": [dict(r) for r in rows]}
     finally:
         conn.close()
+
+from api.a_routes import router as a_router
+app.include_router(a_router)

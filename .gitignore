@@ -193,3 +193,6 @@ api/*.db
 # Кэш Python
 __pycache__/
 *.pyc
+
+# Для сохранения ввода
+client_a/draft.json
