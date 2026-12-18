@@ -292,7 +292,9 @@ def diagnostics():
             if row:
                 last_cmd = row["command_id"]
             err = conn.execute(
-                "SELECT reason FROM event_log WHERE reason IS NOT NULL ORDER BY event_id DESC LIMIT 1"
+                "SELECT reason FROM event_log "
+                "WHERE reason IS NOT NULL AND (action LIKE '%refused%' OR action = 'return_for_correction') "
+                "ORDER BY event_id DESC LIMIT 1"
             ).fetchone()
             if err:
                 last_error = err["reason"]
