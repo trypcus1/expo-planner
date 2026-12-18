@@ -107,3 +107,11 @@ def get_history(entity_type=None, entity_id=None, search=None, limit=100):
 
 def list_revisions():
     return _request("GET", "/api/v1/b/revisions")
+
+
+def publish_replacement(order_id: int, payload: dict):
+    return _request("POST", f"/api/v1/b/orders/{order_id}/publish-replacement", payload=payload)
+
+
+def list_c_orders():
+    return _request("GET", "/api/v1/c/orders")

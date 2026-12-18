@@ -398,10 +398,75 @@ class AppB(tk.Tk):
             row=3, column=2, padx=4, pady=6, sticky="w"
         )
 
+        repl = ttk.LabelFrame(f, text="Публикация замены после возврата из C (закрывает старый наряд C)", padding=8)
+        repl.pack(fill="x", padx=8, pady=4)
+
+        ttk.Label(repl, text="ID наряда C:").grid(row=0, column=0, sticky="w", padx=4)
+        self.b3_order_id_var = tk.StringVar(value="1")
+        ttk.Entry(repl, textvariable=self.b3_order_id_var, width=8).grid(row=0, column=1, sticky="w", padx=4)
+
+        ttk.Label(repl, text="Проблемный ряд:").grid(row=0, column=2, sticky="w", padx=4)
+        self.b3_prob_row_var = tk.StringVar(value="2")
+        ttk.Entry(repl, textvariable=self.b3_prob_row_var, width=5).grid(row=0, column=3, sticky="w", padx=4)
+
+        ttk.Label(repl, text="Проблемная колонка:").grid(row=0, column=4, sticky="w", padx=4)
+        self.b3_prob_col_var = tk.StringVar(value="2")
+        ttk.Entry(repl, textvariable=self.b3_prob_col_var, width=5).grid(row=0, column=5, sticky="w", padx=4)
+
+        ttk.Label(repl, text="Новый ряд:").grid(row=1, column=0, sticky="w", padx=4)
+        self.b3_new_row_var = tk.StringVar(value="3")
+        ttk.Entry(repl, textvariable=self.b3_new_row_var, width=5).grid(row=1, column=1, sticky="w", padx=4)
+
+        ttk.Label(repl, text="Новая колонка:").grid(row=1, column=2, sticky="w", padx=4)
+        self.b3_new_col_var = tk.StringVar(value="1")
+        ttk.Entry(repl, textvariable=self.b3_new_col_var, width=5).grid(row=1, column=3, sticky="w", padx=4)
+
+        ttk.Label(repl, text="ID дела (необязательно):").grid(row=1, column=4, sticky="w", padx=4)
+        self.b3_case_id_opt_var = tk.StringVar(value="1")
+        ttk.Entry(repl, textvariable=self.b3_case_id_opt_var, width=6).grid(row=1, column=5, sticky="w", padx=4)
+
+        ttk.Button(repl, text="Опубликовать замену и закрыть старый наряд C", command=self.b3_publish_replacement).grid(
+            row=2, column=0, columnspan=6, sticky="w", padx=4, pady=6
+        )
+
         self.b3_result_text = tk.Text(f, height=10, wrap="word")
         self.b3_result_text.pack(fill="both", expand=True, padx=8, pady=6)
 
         self.b3_grids = {}
+
+    def b3_publish_replacement(self):
+        try:
+            order_id = int(self.b3_order_id_var.get())
+            prob_row = int(self.b3_prob_row_var.get())
+            prob_col = int(self.b3_prob_col_var.get())
+            new_row = int(self.b3_new_row_var.get())
+            new_col = int(self.b3_new_col_var.get())
+            case_id_raw = self.b3_case_id_opt_var.get().strip()
+            case_id = int(case_id_raw) if case_id_raw else None
+            res = api.publish_replacement(
+                order_id,
+                {
+                    "command_id": new_cmd(),
+                    "actor": "B:curator",
+                    "problem_row": prob_row,
+                    "problem_col": prob_col,
+                    "new_row": new_row,
+                    "new_col": new_col,
+                    "case_id": case_id,
+                    "comment": "Публикация замены после возврата без питания из C",
+                },
+            )
+            self.b3_result_text.delete("1.0", "end")
+            self.b3_result_text.insert("1.0", f"Замена опубликована, старый наряд C закрыт:\n{res}\n")
+            self.load_b1_map()
+            self.load_b2_cases()
+            self.load_b4_history()
+            self.load_diag()
+        except ValueError:
+            messagebox.showwarning("B3", "ID наряда, ряды, колонки и ID дела должны быть целыми числами")
+        except api.ApiError as e:
+            messagebox.showwarning("B3: замена", f"{e}\nДетали: {e.payload}")
+            self.load_diag()
 
     def load_b3_revisions(self):
         try:

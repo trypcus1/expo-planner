@@ -913,3 +913,7 @@ def list_revisions():
 
 from api.a_routes import router as a_router
 app.include_router(a_router)
+
+from api.c_routes import router as c_router, b_orders_router
+app.include_router(c_router)
+app.include_router(b_orders_router)
