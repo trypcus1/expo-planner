@@ -115,3 +115,23 @@ def publish_replacement(order_id: int, payload: dict):
 
 def list_c_orders():
     return _request("GET", "/api/v1/c/orders")
+
+
+def calc_preview_v2(payload: dict):
+    return _request("POST", "/api/v1/b/v2/calc/preview", payload=payload)
+
+
+def preliminary_v2(payload: dict):
+    return _request("POST", "/api/v1/b/v2/grids/preliminary", payload=payload)
+
+
+def publish_v2(payload: dict):
+    return _request("POST", "/api/v1/b/v2/grids/publish", payload=payload)
+
+
+def block_cell_v2(payload: dict):
+    return _request("POST", "/api/v1/b/v2/blocks", payload=payload)
+
+
+def check_continuity_v2(grid_revision_id: int):
+    return _request("GET", f"/api/v1/b/v2/continuity/{grid_revision_id}")

@@ -10,8 +10,9 @@ from pydantic import BaseModel, Field
 
 from api.calc import calculate_capacity_v1
 from api.db import get_connection, init_db_if_needed
+from api.migrate_v2 import apply_v2_migration
 
-SCHEMA_VERSION = "001_init"
+SCHEMA_VERSION = "002_v2"
 
 
 def now_iso() -> str:
@@ -92,6 +93,7 @@ def seed_if_empty() -> None:
 async def lifespan(app: FastAPI):
     init_db_if_needed()
     seed_if_empty()
+    apply_v2_migration(skip_backup=True)
     yield
 
 
@@ -212,7 +214,20 @@ def find_block(conn, grid_row, seats_count: int):
         (grid_row["id"],),
     ):
         occupied.add((r["row_no"], r["col_no"]))
-    free_total = rows * cols - len(occupied)
+
+    blocked = set()
+    try:
+        for b in conn.execute(
+            "SELECT row_no, col_no FROM cell_block WHERE grid_revision_id=?",
+            (grid_row["id"],),
+        ):
+            blocked.add((b["row_no"], b["col_no"]))
+    except sqlite3.OperationalError:
+        pass
+
+    unavailable = occupied | blocked
+    free_total = rows * cols - len(unavailable)
+
     if seats_count <= 0:
         return {
             "found": False,
@@ -228,7 +243,7 @@ def find_block(conn, grid_row, seats_count: int):
     for r in range(1, rows + 1):
         for c in range(1, cols - seats_count + 2):
             block = [(r, cc) for cc in range(c, c + seats_count)]
-            if all(pos not in occupied for pos in block):
+            if all(pos not in unavailable for pos in block):
                 return {
                     "found": True,
                     "row": r,
@@ -917,3 +932,6 @@ app.include_router(a_router)
 from api.c_routes import router as c_router, b_orders_router
 app.include_router(c_router)
 app.include_router(b_orders_router)
+
+from api.v2_routes import router as v2_router
+app.include_router(v2_router)

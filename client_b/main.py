@@ -1,3 +1,4 @@
+import json
 import uuid
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -31,17 +32,20 @@ class AppB(tk.Tk):
         self.tab_b3 = ttk.Frame(self.notebook)
         self.tab_b4 = ttk.Frame(self.notebook)
         self.tab_diag = ttk.Frame(self.notebook)
+        self.tab_b5 = ttk.Frame(self.notebook)
 
         self.notebook.add(self.tab_b1, text="B1 Карта экспозиции")
         self.notebook.add(self.tab_b2, text="B2 Разбор заявки")
         self.notebook.add(self.tab_b3, text="B3 Проверка и проведение")
         self.notebook.add(self.tab_b4, text="B4 История операции")
         self.notebook.add(self.tab_diag, text="Диагностика")
+        self.notebook.add(self.tab_b5, text="B5 V2 Операции")
 
         self._build_b1()
         self._build_b2()
         self._build_b3()
         self._build_b4()
+        self._build_b5()
         self._build_diag()
 
         self.after(200, self.initial_load)
@@ -773,6 +777,87 @@ class AppB(tk.Tk):
         except api.ApiError as e:
             messagebox.showerror("B4", str(e))
 
+
+        def _build_b5(self):
+        f = self.tab_b5
+        frame = ttk.LabelFrame(f, text="V2: предварительная схема (Ф-06), публикация и блокировки (Ф-07)", padding=8)
+        frame.pack(fill="x", padx=8, pady=8)
+
+        ttk.Label(frame, text="Зона ID:").grid(row=0, column=0, sticky="w", padx=4)
+        self.v2_zone_id_var = tk.StringVar(value="1")
+        ttk.Entry(frame, textvariable=self.v2_zone_id_var, width=6).grid(row=0, column=1, sticky="w", padx=4)
+        ttk.Label(frame, text="Режим (auto/normal/rotated):").grid(row=0, column=2, sticky="w", padx=4)
+        self.v2_mode_var = tk.StringVar(value="auto")
+        ttk.Entry(frame, textvariable=self.v2_mode_var, width=10).grid(row=0, column=3, sticky="w", padx=4)
+
+        ttk.Button(frame, text="Предварительная схема V2 (Ф-06)", command=self.v2_run_preliminary).grid(row=1, column=0, columnspan=2, sticky="w", padx=4, pady=6)
+        ttk.Button(frame, text="Опубликовать план V2", command=self.v2_publish).grid(row=1, column=2, columnspan=2, sticky="w", padx=4, pady=6)
+
+        ttk.Label(frame, text="Ряд для блокировки:").grid(row=2, column=0, sticky="w", padx=4)
+        self.v2_block_row = tk.StringVar(value="1")
+        ttk.Entry(frame, textvariable=self.v2_block_row, width=6).grid(row=2, column=1, sticky="w", padx=4)
+        ttk.Label(frame, text="Колонка:").grid(row=2, column=2, sticky="w", padx=4)
+        self.v2_block_col = tk.StringVar(value="2")
+        ttk.Entry(frame, textvariable=self.v2_block_col, width=6).grid(row=2, column=3, sticky="w", padx=4)
+        ttk.Label(frame, text="Причина:").grid(row=3, column=0, sticky="w", padx=4)
+        self.v2_block_reason = tk.StringVar(value="Проход")
+        ttk.Entry(frame, textvariable=self.v2_block_reason, width=30).grid(row=3, column=1, columnspan=3, sticky="w", padx=4)
+        ttk.Button(frame, text="Заблокировать ячейку для прохода (Ф-07)", command=self.v2_block).grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=6)
+
+        self.v2_out = tk.Text(f, height=18, wrap="word")
+        self.v2_out.pack(fill="both", expand=True, padx=8, pady=4)
+
+    def v2_run_preliminary(self):
+        try:
+            zid = int(self.v2_zone_id_var.get())
+            res = api.preliminary_v2({"zone_id": zid, "force_mode": self.v2_mode_var.get()})
+            self.v2_out.delete("1.0", "end")
+            self.v2_out.insert("1.0", json.dumps(res, ensure_ascii=False, indent=2))
+        except Exception as e:
+            messagebox.showerror("V2", str(e))
+
+    def v2_publish(self):
+        try:
+            zid = int(self.v2_zone_id_var.get())
+            res = api.publish_v2({
+                "command_id": new_cmd(),
+                "actor": "B:curator",
+                "zone_id": zid,
+                "force_mode": self.v2_mode_var.get(),
+                "comment": "Публикация плана V2",
+            })
+            self.v2_out.delete("1.0", "end")
+            self.v2_out.insert("1.0", json.dumps(res, ensure_ascii=False, indent=2))
+            self.load_b1_map()
+            self.load_b4_history()
+        except api.ApiError as e:
+            self.v2_out.delete("1.0", "end")
+            self.v2_out.insert("1.0", f"Отказ публикации: {e}\n{e.payload}")
+        except Exception as e:
+            messagebox.showerror("V2", str(e))
+
+    def v2_block(self):
+        try:
+            zid = int(self.v2_zone_id_var.get())
+            # берём текущую опубликованную редакцию зоны через meta/map
+            m = api.get_map(zone_id=zid)
+            gid = m["grid"]["id"]
+            res = api.block_cell_v2({
+                "command_id": new_cmd(),
+                "actor": "B:curator",
+                "grid_revision_id": gid,
+                "row_no": int(self.v2_block_row.get()),
+                "col_no": int(self.v2_block_col.get()),
+                "reason": self.v2_block_reason.get() or "Проход",
+            })
+            self.v2_out.delete("1.0", "end")
+            self.v2_out.insert("1.0", json.dumps(res, ensure_ascii=False, indent=2))
+        except api.ApiError as e:
+            messagebox.showwarning("V2 блокировка", f"{e}\n{e.payload}")
+        except Exception as e:
+            messagebox.showerror("V2", str(e))
+
+            
     # ---------- Диагностика ----------
     def _build_diag(self):
         f = self.tab_diag

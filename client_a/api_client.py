@@ -72,3 +72,11 @@ def submit_revision(case_id: int, payload: dict):
 
 def replacement_response(case_id: int, payload: dict):
     return _request("POST", f"/api/v1/a/cases/{case_id}/replacement-response", payload=payload)
+
+
+def compare_revisions(case_id: int, from_version: int, to_version: int):
+    return _request(
+        "GET",
+        f"/api/v1/a/cases/{case_id}/compare",
+        params={"from_version": from_version, "to_version": to_version},
+    )

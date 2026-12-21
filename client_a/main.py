@@ -336,6 +336,7 @@ class AppA(tk.Tk):
         ttk.Label(box, text="Основной ряд:").grid(row=1, column=0, sticky="w", padx=4, pady=4)
         self.a3_main_row_var = tk.StringVar(value="2")
         ttk.Entry(box, textvariable=self.a3_main_row_var, width=8).grid(row=1, column=1, sticky="w", padx=4)
+        ttk.Label(box, text="Отложить отправку до (необяз., ISO):").grid(row=3, column=0, sticky="w", padx=4)
 
         ttk.Label(box, text="Запасной ряд:").grid(row=2, column=0, sticky="w", padx=4, pady=4)
         self.a3_backup_row_var = tk.StringVar(value="3")
@@ -350,6 +351,9 @@ class AppA(tk.Tk):
 
         self.a3_msg = tk.StringVar(value="")
         ttk.Label(f, textvariable=self.a3_msg, padding=(8, 6), foreground="#224488").pack(anchor="w")
+
+        self.a3_scheduled_var = tk.StringVar(value="")
+        ttk.Entry(box, textvariable=self.a3_scheduled_var, width=24).grid(row=3, column=1, sticky="w", padx=4)
 
     def save_local_draft(self):
         if not self.current_plan:
@@ -384,6 +388,7 @@ class AppA(tk.Tk):
             }
         ]
         payload = {
+            "scheduled_for": self.a3_scheduled_var.get().strip() or None
             "command_id": new_cmd(),
             "author": "A:E4",
             "exhibitor_code": "E4",
@@ -406,7 +411,9 @@ class AppA(tk.Tk):
         top.pack(fill="x")
         ttk.Label(top, text="Мои заявки (E4):").pack(side="left")
         ttk.Button(top, text="Обновить статус", command=self.load_a4_cases).pack(side="right")
-
+        ttk.Button(actions, text="Сравнить ред. 1 и 2", command=self.a4_compare).pack(side="left", padx=4)
+        a4_compare
+        
         self.a4_tree = ttk.Treeview(
             f, columns=("id", "code", "zone", "seats", "power", "state", "version"), show="headings", height=7
         )
