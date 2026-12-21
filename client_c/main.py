@@ -334,12 +334,23 @@ class AppC(tk.Tk):
         f = self.tab_c4
         top = ttk.Frame(f, padding=8)
         top.pack(fill="x")
-        ttk.Button(top, text="Обновить сданные зоны и сводку", command=self.load_c4).pack(side="left")
-        self.c4_summary_var = tk.StringVar(value="Нажмите «Обновить»")
+        self.c4_only_decision_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text="Только зоны с адресами, требующими решения", variable=self.c4_only_decision_var).pack(side="left", padx=4)
+        ttk.Label(top, text="Зона:").pack(side="left", padx=4)
+        self.c4_zone_filter_var = tk.StringVar(value="")
+        ttk.Entry(top, textvariable=self.c4_zone_filter_var, width=8).pack(side="left", padx=4)
+        ttk.Button(top, text="Обновить сводку", command=self.load_c4).pack(side="left", padx=4)
+
+        ttk.Label(top, text="Код отбора:").pack(side="left", padx=8)
+        self.c4_filter_code_var = tk.StringVar(value="FILTER-H1")
+        ttk.Entry(top, textvariable=self.c4_filter_code_var, width=14).pack(side="left", padx=4)
+        ttk.Button(top, text="Сохранить отбор", command=self.c4_save_filter).pack(side="left", padx=4)
+
+        self.c4_summary_var = tk.StringVar(value="Нажмите «Обновить сводку»")
         ttk.Label(f, textvariable=self.c4_summary_var, padding=(8, 4), justify="left").pack(anchor="w")
 
         cols = ("zone", "order_id", "order_status", "occupied", "confirmed", "no_power", "blocking", "accepted")
-        self.c4_tree = ttk.Treeview(f, columns=cols, show="headings", height=10)
+        self.c4_tree = ttk.Treeview(f, columns=cols, show="headings", height=8)
         for c, t, w in [
             ("zone", "Зона", 60),
             ("order_id", "Наряд", 60),
@@ -353,16 +364,83 @@ class AppC(tk.Tk):
             self.c4_tree.heading(c, text=t)
             self.c4_tree.column(c, width=w, anchor="w")
         self.c4_tree.pack(fill="both", expand=True, padx=8, pady=4)
+        self.c4_tree.bind("<<TreeviewSelect>>", self.on_c4_zone_select)
 
-        self.c4_summary_text = tk.Text(f, height=8, wrap="word")
+        ttk.Label(f, text="Первичные строки выбранной зоны (адреса, требующие решения):").pack(anchor="w", padx=8)
+        self.c4_details_tree = ttk.Treeview(
+            f, columns=("address", "exhibitor", "needs_power", "has_power", "decision"), show="headings", height=6
+        )
+        for c, t, w in [
+            ("address", "Адрес", 80),
+            ("exhibitor", "Экспонент", 200),
+            ("needs_power", "Нужно питание", 100),
+            ("has_power", "Есть питание", 100),
+            ("decision", "Решение C", 100),
+        ]:
+            self.c4_details_tree.heading(c, text=t)
+            self.c4_details_tree.column(c, width=w, anchor="w")
+        self.c4_details_tree.pack(fill="x", padx=8, pady=4)
+
+        self.c4_summary_text = tk.Text(f, height=6, wrap="word")
         self.c4_summary_text.pack(fill="x", padx=8, pady=4)
+        self._c4_summary_by_zone = {}
+        self._c4_snapshot_id = ""
+
+    def on_c4_zone_select(self, _event=None):
+        sel = self.c4_tree.selection()
+        if not sel:
+            return
+        zcode = self.c4_tree.item(sel[0], "values")[0]
+        zdata = self._c4_summary_by_zone.get(zcode)
+        self.c4_details_tree.delete(*self.c4_details_tree.get_children())
+        if not zdata:
+            return
+        for d in zdata.get("decision_details", []):
+            self.c4_details_tree.insert(
+                "",
+                "end",
+                values=(
+                    d["address"],
+                    f"{d.get('exhibitor_code') or ''} {d.get('exhibitor_name') or ''}".strip(),
+                    "да" if d["needs_power"] else "нет",
+                    "есть" if d["has_power"] else "нет",
+                    d.get("decision") or "pending",
+                ),
+            )
+
+    def c4_save_filter(self):
+        code = self.c4_filter_code_var.get().strip()
+        if len(code) < 2:
+            messagebox.showwarning("C4", "Укажите код отбора")
+            return
+        try:
+            res = api.save_filter(
+                code,
+                "C:installer",
+                {
+                    "only_decision": self.c4_only_decision_var.get(),
+                    "zone_code": self.c4_zone_filter_var.get().strip() or None,
+                },
+            )
+            messagebox.showinfo("C4", f"Отбор сохранён под кодом {res['code']}. Теперь его можно загрузить в B для report.csv.")
+        except api.ApiError as e:
+            messagebox.showerror("C4", str(e))
 
     def load_c4(self):
         try:
             handed = api.get_handed_zones()["zones"]
-            summary = api.get_summary()["summary"]
+            summary_resp = api.get_summary_filtered(
+                self.c4_only_decision_var.get(), self.c4_zone_filter_var.get().strip()
+            )
+            summary = summary_resp["summary"]
+            self._c4_snapshot_id = summary_resp.get("snapshot_id", "")
+            self._c4_summary_by_zone = {s["zone_code"]: s for s in summary}
             self.c4_tree.delete(*self.c4_tree.get_children())
             for z in handed:
+                if self.c4_zone_filter_var.get().strip() and z["zone_code"] != self.c4_zone_filter_var.get().strip():
+                    continue
+                if self.c4_only_decision_var.get() and not z["blocking_addresses"]:
+                    continue
                 self.c4_tree.insert(
                     "",
                     "end",
@@ -378,13 +456,13 @@ class AppC(tk.Tk):
                     ),
                 )
             self.c4_summary_var.set(
-                f"Сданные зоны: {len(handed)}. Сводка по вместимости и адресам, требующим решения, ниже."
+                f"Снимок {self._c4_snapshot_id} | строк в сводке: {len(summary)}"
             )
             self.c4_summary_text.delete("1.0", "end")
             lines = []
             for s in summary:
                 lines.append(
-                    f"Зона {s['zone_code']}: старая вместимость {s['old_capacity']}, новая {s['new_capacity']}, "
+                    f"Зона {s['zone_code']}: старая {s['old_capacity']} / новая {s['new_capacity']} мест, "
                     f"занято {s['occupied']}, свободно {s['free']}, "
                     f"требуют решения: {s['addresses_requiring_decision'] or 'нет'}"
                 )

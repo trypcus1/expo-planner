@@ -935,3 +935,6 @@ app.include_router(b_orders_router)
 
 from api.v2_routes import router as v2_router
 app.include_router(v2_router)
+
+from api.import_routes import router as import_router
+app.include_router(import_router)

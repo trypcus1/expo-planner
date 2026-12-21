@@ -421,12 +421,21 @@ def b_report_csv(filter_code: Optional[str] = None):
             if row:
                 filter_data = json.loads(row["filter_json"])
         zone_filter = filter_data.get("zone_code")
+        only_decision = bool(filter_data.get("only_decision", False))
+
         zones = conn.execute("SELECT * FROM zone WHERE is_active=1 ORDER BY id").fetchall()
         out = io.StringIO()
         writer = csv.writer(out, delimiter=";")
         writer.writerow([
-            "zone_code", "old_capacity", "new_capacity", "occupied", "free", "decision_addresses"
+            "snapshot_id",
+            "zone_code",
+            "old_capacity_seats",
+            "new_capacity_seats",
+            "occupied_seats",
+            "free_seats",
+            "decision_addresses",
         ])
+        snapshot_id = now_iso()
         matched = 0
         for z in zones:
             if zone_filter and z["code"] != zone_filter:
@@ -437,18 +446,38 @@ def b_report_csv(filter_code: Optional[str] = None):
             ).fetchall()
             if not revs:
                 continue
-            matched += 1
             current = revs[0]
             old = revs[1] if len(revs) > 1 else None
             grid = get_grid_row(conn, zone_id=z["id"])
             cells = build_cells(conn, {**dict(grid)}) if grid else []
             occupied = sum(1 for c in cells if c["status"] == "occupied")
             free = sum(1 for c in cells if c["status"] == "free")
-            need_dec = [
-                c["address"] for c in cells
-                if c["status"] == "occupied" and c["col"] != POWER_POINT_COL
-            ]
+            order = conn.execute(
+                "SELECT id FROM mount_order WHERE zone_id=? AND status='open' ORDER BY id DESC LIMIT 1",
+                (z["id"],),
+            ).fetchone()
+            results = {}
+            if order:
+                for r in conn.execute(
+                    "SELECT * FROM mount_result WHERE mount_order_id=? ORDER BY id ASC",
+                    (order["id"],),
+                ):
+                    results[(r["row_no"], r["col_no"])] = dict(r)
+            need_dec = []
+            for c in cells:
+                if c["status"] == "occupied":
+                    ex = conn.execute(
+                        "SELECT need_power FROM exhibitor WHERE id=?", (c["exhibitor_id"],)
+                    ).fetchone()
+                    needs = bool(ex["need_power"]) if ex else False
+                    dec = results.get((c["row"], c["col"]))
+                    if (dec and dec["decision"] == "no_power") or (needs and c["col"] != POWER_POINT_COL):
+                        need_dec.append(c["address"])
+            if only_decision and not need_dec:
+                continue
+            matched += 1
             writer.writerow([
+                snapshot_id,
                 z["code"],
                 old["capacity"] if old else 0,
                 current["capacity"],
@@ -459,7 +488,10 @@ def b_report_csv(filter_code: Optional[str] = None):
         return Response(
             content=out.getvalue(),
             media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="report.csv"'},
+            headers={
+                "Content-Disposition": 'attachment; filename="report.csv"',
+                "X-Snapshot-Id": snapshot_id,
+            },
         )
     finally:
         conn.close()

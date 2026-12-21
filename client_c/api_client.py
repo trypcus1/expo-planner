@@ -60,3 +60,18 @@ def get_handed_zones():
 
 def get_summary():
     return _request("GET", "/api/v1/c/summary")
+
+
+def get_summary_filtered(only_decision: bool = False, zone_code: str = ""):
+    params = {"only_decision": str(only_decision).lower()}
+    if zone_code:
+        params["zone_code"] = zone_code
+    return _request("GET", "/api/v1/c/summary", params=params)
+
+
+def save_filter(code: str, profile: str, filter_json: dict):
+    return _request(
+        "POST",
+        "/api/v1/c/filters",
+        payload={"code": code, "profile": profile, "filter_json": filter_json},
+    )

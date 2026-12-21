@@ -135,3 +135,29 @@ def block_cell_v2(payload: dict):
 
 def check_continuity_v2(grid_revision_id: int):
     return _request("GET", f"/api/v1/b/v2/continuity/{grid_revision_id}")
+
+
+def import_preview(payload: dict):
+    return _request("POST", "/api/v1/b/import/zones/preview", payload=payload)
+
+
+def import_confirm(payload: dict):
+    return _request("POST", "/api/v1/b/import/zones/confirm", payload=payload)
+
+
+def import_log(limit: int = 50):
+    return _request("GET", "/api/v1/b/import/log", params={"limit": limit})
+
+
+def download_report_csv(filter_code: str, save_path: str):
+    url = f"{API_BASE}/api/v1/b/report.csv"
+    if filter_code:
+        url += "?" + urlencode({"filter_code": filter_code})
+    try:
+        with urlopen(Request(url), timeout=10) as resp:
+            data = resp.read()
+        with open(save_path, "wb") as fp:
+            fp.write(data)
+        return {"ok": True, "path": save_path, "bytes": len(data)}
+    except URLError as e:
+        raise ApiError(f"Сервис недоступен: {e.reason}") from e

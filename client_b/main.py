@@ -1,7 +1,8 @@
 import json
 import uuid
+import os
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 
 from client_b import api_client as api
 
@@ -33,6 +34,7 @@ class AppB(tk.Tk):
         self.tab_b4 = ttk.Frame(self.notebook)
         self.tab_diag = ttk.Frame(self.notebook)
         self.tab_b5 = ttk.Frame(self.notebook)
+        self.tab_b6 = ttk.Frame(self.notebook)
 
         self.notebook.add(self.tab_b1, text="B1 Карта экспозиции")
         self.notebook.add(self.tab_b2, text="B2 Разбор заявки")
@@ -40,12 +42,14 @@ class AppB(tk.Tk):
         self.notebook.add(self.tab_b4, text="B4 История операции")
         self.notebook.add(self.tab_diag, text="Диагностика")
         self.notebook.add(self.tab_b5, text="B5 V2 Операции")
+        self.notebook.add(self.tab_b6, text="B6 Импорт и отчёт")
 
         self._build_b1()
         self._build_b2()
         self._build_b3()
         self._build_b4()
         self._build_b5()
+        self._build_b6()
         self._build_diag()
 
         self.after(200, self.initial_load)
@@ -857,6 +861,113 @@ class AppB(tk.Tk):
         except Exception as e:
             messagebox.showerror("V2", str(e))
 
+        def _build_b6(self):
+        f = self.tab_b6
+        top = ttk.LabelFrame(f, text="Ф-08: Импорт набора «Зоны экспозиции» (куратор площадки)", padding=8)
+        top.pack(fill="x", padx=8, pady=8)
+
+        ttk.Label(top, text="Выставка ID:").grid(row=0, column=0, sticky="w", padx=4)
+        self.b6_ex_id_var = tk.StringVar(value="1")
+        ttk.Entry(top, textvariable=self.b6_ex_id_var, width=6).grid(row=0, column=1, sticky="w", padx=4)
+
+        ttk.Label(top, text="Файл:").grid(row=0, column=2, sticky="w", padx=4)
+        self.b6_file_var = tk.StringVar(value="")
+        ttk.Entry(top, textvariable=self.b6_file_var, width=42).grid(row=0, column=3, sticky="w", padx=4)
+        ttk.Button(top, text="Выбрать файл", command=self.b6_select_file).grid(row=0, column=4, padx=4)
+
+        ttk.Button(top, text="Предварительный просмотр", command=self.b6_preview).grid(row=1, column=0, columnspan=2, sticky="w", padx=4, pady=6)
+        ttk.Button(top, text="Подтвердить импорт (Куратор площадки)", command=self.b6_confirm).grid(row=1, column=2, columnspan=2, sticky="w", padx=4, pady=6)
+        ttk.Button(top, text="Обновить журнал импорта", command=self.b6_load_log).grid(row=1, column=4, padx=4, pady=6)
+
+        self.b6_out = tk.Text(f, height=14, wrap="word")
+        self.b6_out.pack(fill="both", expand=True, padx=8, pady=4)
+
+        rep = ttk.LabelFrame(f, text="Ф-09: Сводка и выгрузка report.csv по коду отбора из C", padding=8)
+        rep.pack(fill="x", padx=8, pady=8)
+
+        ttk.Label(rep, text="Код сохранённого отбора:").grid(row=0, column=0, sticky="w", padx=4)
+        self.b6_filter_code_var = tk.StringVar(value="FILTER-H1")
+        ttk.Entry(rep, textvariable=self.b6_filter_code_var, width=18).grid(row=0, column=1, sticky="w", padx=4)
+        ttk.Button(rep, text="Выгрузить report.csv", command=self.b6_export_report).grid(row=0, column=2, padx=6)
+
+    def b6_select_file(self):
+        path = filedialog.askopenfilename(title="Выберите CSV файл", filetypes=[("CSV files", "*.csv"), ("All files", "*.*")])
+        if path:
+            self.b6_file_var.set(path)
+
+    def b6_read_file_content(self):
+        path = self.b6_file_var.get().strip()
+        if not path:
+            messagebox.showwarning("B6", "Выберите файл CSV")
+            return None, None
+        try:
+            with open(path, "r", encoding="utf-8") as fp:
+                content = fp.read()
+            return path, content
+        except Exception as e:
+            messagebox.showerror("B6", f"Не удалось прочитать файл: {e}")
+            return None, None
+
+    def b6_preview(self):
+        path, content = self.b6_read_file_content()
+        if path is None:
+            return
+        try:
+            res = api.import_preview({
+                "filename": os.path.basename(path),
+                "content": content,
+                "exhibition_id": int(self.b6_ex_id_var.get()),
+            })
+            self.b6_out.delete("1.0", "end")
+            self.b6_out.insert("1.0", json.dumps(res, ensure_ascii=False, indent=2))
+        except Exception as e:
+            messagebox.showerror("B6", str(e))
+
+    def b6_confirm(self):
+        path, content = self.b6_read_file_content()
+        if path is None:
+            return
+        try:
+            res = api.import_confirm({
+                "command_id": new_cmd(),
+                "actor": "B:curator",
+                "exhibition_id": int(self.b6_ex_id_var.get()),
+                "filename": os.path.basename(path),
+                "content": content,
+            })
+            self.b6_out.delete("1.0", "end")
+            self.b6_out.insert("1.0", json.dumps(res, ensure_ascii=False, indent=2))
+            self.load_b1_zones()
+            self.load_b1_map()
+            self.load_b4_history()
+        except api.ApiError as e:
+            self.b6_out.delete("1.0", "end")
+            self.b6_out.insert("1.0", f"Импорт отклонён: {e}\nДетали: {json.dumps(e.payload, ensure_ascii=False, indent=2)}")
+            self.load_b4_history()
+
+    def b6_load_log(self):
+        try:
+            res = api.import_log(50)
+            self.b6_out.delete("1.0", "end")
+            self.b6_out.insert("1.0", json.dumps(res, ensure_ascii=False, indent=2))
+        except Exception as e:
+            messagebox.showerror("B6", str(e))
+
+    def b6_export_report(self):
+        code = self.b6_filter_code_var.get().strip()
+        save_path = filedialog.asksaveasfilename(
+            title="Сохранить report.csv",
+            defaultextension=".csv",
+            initialfile="report.csv",
+            filetypes=[("CSV files", "*.csv")],
+        )
+        if not save_path:
+            return
+        try:
+            res = api.download_report_csv(code, save_path)
+            messagebox.showinfo("B6", f"Отчёт сохранён: {res['path']} ({res['bytes']} байт)")
+        except api.ApiError as e:
+            messagebox.showerror("B6", str(e))
             
     # ---------- Диагностика ----------
     def _build_diag(self):

@@ -456,12 +456,15 @@ def c_handed_zones():
 
 
 @router.get("/summary")
-def c_summary():
+def c_summary(only_decision: bool = False, zone_code: Optional[str] = None):
     conn = get_connection()
     try:
+        snapshot_id = now_iso()
         zones = [dict(r) for r in conn.execute("SELECT * FROM zone WHERE is_active=1 ORDER BY id")]
         out = []
         for z in zones:
+            if zone_code and z["code"] != zone_code:
+                continue
             revs = [
                 dict(r)
                 for r in conn.execute(
@@ -480,15 +483,32 @@ def c_summary():
             order = ensure_open_order(conn, z["id"], grid["id"]) if grid else None
             results = latest_results_for_order(conn, order["id"]) if order else {}
             need_decision = []
+            decision_details = []
             for c in cells:
                 if c["status"] == "occupied":
                     ex = conn.execute(
-                        "SELECT need_power FROM exhibitor WHERE id=?", (c["exhibitor_id"],)
+                        "SELECT need_power, code, name FROM exhibitor WHERE id=?",
+                        (c["exhibitor_id"],),
                     ).fetchone()
                     needs = bool(ex["need_power"]) if ex else False
                     dec = results.get((c["row"], c["col"]))
-                    if (dec and dec["decision"] == "no_power") or (needs and c["col"] != POWER_POINT_COL):
+                    has_power = c["col"] == POWER_POINT_COL
+                    if (dec and dec["decision"] == "no_power") or (needs and not has_power):
                         need_decision.append(c["address"])
+                        decision_details.append(
+                            {
+                                "address": c["address"],
+                                "row": c["row"],
+                                "col": c["col"],
+                                "exhibitor_code": c["exhibitor_code"],
+                                "exhibitor_name": c["exhibitor_name"],
+                                "needs_power": needs,
+                                "has_power": has_power,
+                                "decision": dec["decision"] if dec else "pending",
+                            }
+                        )
+            if only_decision and not need_decision:
+                continue
             out.append(
                 {
                     "zone_id": z["id"],
@@ -498,12 +518,18 @@ def c_summary():
                     "occupied": occupied,
                     "free": free,
                     "addresses_requiring_decision": sorted(need_decision),
+                    "decision_details": decision_details,
                 }
             )
-        return {"summary": out}
+        return {
+            "snapshot_id": snapshot_id,
+            "filter": {"only_decision": only_decision, "zone_code": zone_code},
+            "summary": out,
+            "count": len(out),
+        }
     finally:
         conn.close()
-
+        
 
 class BReplacementRequest(BaseModel):
     command_id: str = Field(..., min_length=3)
