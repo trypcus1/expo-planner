@@ -33,8 +33,7 @@ def _request(method: str, path: str, payload=None, params=None):
             body = json.loads(raw)
         except Exception:
             body = {"detail": raw}
-        msg = body.get("detail") or f"HTTP {e.code}"
-        raise ApiError(msg, status=e.code, payload=body) from e
+        raise ApiError(body.get("detail") or f"HTTP {e.code}", status=e.code, payload=body) from e
     except URLError as e:
         raise ApiError(f"Сервис недоступен: {e.reason}") from e
 

@@ -4,29 +4,117 @@ from tkinter import ttk, messagebox
 
 from client_c import api_client as api
 
+BG = "#ffffff"
+HEADER_BG = "#1e293b"
+ACCENT = "#2563eb"
+TEXT_MUTED = "#475569"
+
 
 def new_cmd() -> str:
     return f"cmd-c-{uuid.uuid4().hex[:12]}"
 
 
+def apply_theme(root: tk.Tk):
+    root.configure(bg=BG)
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except tk.TclError:
+        pass
+    style.configure(".", font=("Segoe UI", 9), background=BG, foreground="#0f172a")
+    style.configure("TFrame", background=BG)
+    style.configure("Card.TLabelframe", background=BG, relief="solid", borderwidth=1, bordercolor="#cbd5e1")
+    style.configure("Card.TLabelframe.Label", background=BG, foreground="#1e293b", font=("Segoe UI", 10, "bold"))
+    style.configure("TLabel", background=BG, foreground="#0f172a")
+    style.configure("Muted.TLabel", background=BG, foreground=TEXT_MUTED)
+    style.configure("TButton", padding=(10, 5), font=("Segoe UI", 9), background="#e2e8f0", foreground="#0f172a")
+    style.map("TButton", background=[("active", "#cbd5e1")])
+    style.configure("Accent.TButton", padding=(12, 6), font=("Segoe UI", 9, "bold"), background=ACCENT, foreground="#ffffff")
+    style.map("Accent.TButton", background=[("active", "#1d4ed8")])
+    style.configure("Danger.TButton", padding=(12, 6), font=("Segoe UI", 9, "bold"), background="#dc2626", foreground="#ffffff")
+    style.map("Danger.TButton", background=[("active", "#b91c1c")])
+    style.configure("TNotebook", background=BG, borderwidth=0)
+    style.configure("TNotebook.Tab", padding=(12, 6), font=("Segoe UI", 9, "bold"), background="#e2e8f0", foreground="#334155")
+    style.map("TNotebook.Tab", background=[("selected", BG)], foreground=[("selected", ACCENT)])
+    style.configure(
+        "Treeview",
+        rowheight=28,
+        font=("Segoe UI", 9),
+        background="#ffffff",
+        fieldbackground="#ffffff",
+        foreground="#0f172a",
+        bordercolor="#cbd5e1",
+    )
+    style.configure(
+        "Treeview.Heading",
+        font=("Segoe UI", 9, "bold"),
+        background="#e2e8f0",
+        foreground="#1e293b",
+        padding=(6, 5),
+    )
+    style.map("Treeview", background=[("selected", "#dbeafe")], foreground=[("selected", "#1e3a8a")])
+
+
+def style_text(widget: tk.Text):
+    widget.configure(
+        font=("Segoe UI", 9),
+        bg="#f8fafc",
+        fg="#0f172a",
+        relief="flat",
+        bd=1,
+        highlightthickness=1,
+        highlightbackground="#cbd5e1",
+        padx=8,
+        pady=6,
+        wrap="word",
+    )
+
+
+def make_striped_tree(parent, columns, height=10):
+    frame = ttk.Frame(parent)
+    tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings", height=height)
+    for col, title, width in columns:
+        tree.heading(col, text=title)
+        tree.column(col, width=width, anchor="w")
+    vsb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=vsb.set)
+    tree.pack(side="left", fill="both", expand=True)
+    vsb.pack(side="right", fill="y")
+    tree.tag_configure("even", background="#ffffff")
+    tree.tag_configure("odd", background="#f8fafc")
+    return frame, tree
+
+
 class AppC(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("C — Бюро монтажа (Вариант 03, V1)")
-        self.geometry("1200x780")
+        self.title("C — Бюро монтажа (Вариант 03)")
+        self.geometry("1240x800")
         self.minsize(1024, 680)
+        apply_theme(self)
 
         self.orders = []
         self._orders_by_iid = {}
         self.current_order = None
         self.current_plan = None
         self.cell_widgets = {}
+        self._c2_cells_by_key = {}
+        self._c4_summary_by_zone = {}
+        self._c4_snapshot_id = ""
 
-        self.top_var = tk.StringVar(value="Профиль: Монтажник (C)")
-        ttk.Label(self, textvariable=self.top_var, font=("Segoe UI", 10, "bold"), padding=(8, 6)).pack(anchor="w")
+        header = tk.Frame(self, bg=HEADER_BG, height=54)
+        header.pack(fill="x")
+        header.pack_propagate(False)
+        tk.Label(header, text="Бюро монтажа (C)", bg=HEADER_BG, fg="#ffffff", font=("Segoe UI", 12, "bold")).pack(
+            side="left", padx=14
+        )
+        self.top_var = tk.StringVar(value="Профиль: Монтажник | Наряд не выбран")
+        tk.Label(header, textvariable=self.top_var, bg=HEADER_BG, fg="#cbd5e1", font=("Segoe UI", 9)).pack(
+            side="right", padx=14
+        )
 
         self.notebook = ttk.Notebook(self)
-        self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
+        self.notebook.pack(fill="both", expand=True, padx=10, pady=10)
 
         self.tab_c1 = ttk.Frame(self.notebook)
         self.tab_c2 = ttk.Frame(self.notebook)
@@ -45,26 +133,45 @@ class AppC(tk.Tk):
 
         self.after(200, self.load_orders)
 
-    # ---------- C1. План обхода ----------
+    # ---------- C1 ----------
     def _build_c1(self):
         f = self.tab_c1
-        top = ttk.Frame(f, padding=8)
-        top.pack(fill="x")
+        top = ttk.LabelFrame(f, text="Выбор наряда и загрузка плана обхода", style="Card.TLabelframe", padding=10)
+        top.pack(fill="x", padx=4, pady=(4, 8))
+
         ttk.Label(top, text="Наряд:").pack(side="left", padx=4)
-        self.c1_order_combo = ttk.Combobox(top, state="readonly", width=64)
+        self.c1_order_combo = ttk.Combobox(top, state="readonly", width=78)
         self.c1_order_combo.pack(side="left", padx=4)
         self.c1_order_combo.bind("<<ComboboxSelected>>", lambda e: self.c1_load_plan())
         ttk.Button(top, text="Обновить наряды", command=self.load_orders).pack(side="left", padx=6)
-        ttk.Button(top, text="Загрузить план обхода", command=self.c1_load_plan).pack(side="left", padx=6)
+        ttk.Button(top, text="Загрузить план", style="Accent.TButton", command=self.c1_load_plan).pack(side="left", padx=6)
 
-        self.c1_context_var = tk.StringVar(value="Выберите наряд")
-        ttk.Label(f, textvariable=self.c1_context_var, padding=(8, 4), foreground="#224488").pack(anchor="w")
+        self.c1_context_var = tk.StringVar(value="Выберите наряд и нажмите «Загрузить план»")
+        ttk.Label(f, textvariable=self.c1_context_var, style="Muted.TLabel", padding=(6, 4)).pack(anchor="w")
 
-        self.c1_grid_frame = ttk.LabelFrame(f, text="Схема зала: порядок обхода, точки питания и закрытые позиции", padding=8)
-        self.c1_grid_frame.pack(fill="x", padx=8, pady=4)
+        legend = ttk.Frame(f, padding=(6, 2))
+        legend.pack(fill="x")
+        ttk.Label(legend, text="Легенда:", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 6))
+        self._legend_pill(legend, "#f0fdf4", "#166534", "Занято, питание в норме")
+        self._legend_pill(legend, "#fef3c7", "#92400e", "Ожидает проверки")
+        self._legend_pill(legend, "#dcfce7", "#166534", "Монтаж подтверждён")
+        self._legend_pill(legend, "#fee2e2", "#991b1b", "Без питания / возврат / закрыто")
+        self._legend_pill(legend, "#f1f5f9", "#475569", "Свободно")
 
-        self.c1_route_text = tk.Text(f, height=10, wrap="word")
-        self.c1_route_text.pack(fill="both", expand=True, padx=8, pady=4)
+        self.c1_grid_frame = ttk.LabelFrame(
+            f, text="Схема зала: номер в маршруте (#), наличие питания (⚡) и статус", style="Card.TLabelframe", padding=8
+        )
+        self.c1_grid_frame.pack(fill="x", padx=4, pady=4)
+
+        text_card = ttk.LabelFrame(f, text="Текстовое представление маршрута и доступность", style="Card.TLabelframe", padding=6)
+        text_card.pack(fill="both", expand=True, padx=4, pady=4)
+        self.c1_route_text = tk.Text(text_card, height=9)
+        style_text(self.c1_route_text)
+        self.c1_route_text.pack(fill="both", expand=True)
+
+    def _legend_pill(self, parent, bg, fg, text):
+        lbl = tk.Label(parent, text=text, bg=bg, fg=fg, font=("Segoe UI", 8), padx=6, pady=2, relief="solid", bd=1)
+        lbl.pack(side="left", padx=3)
 
     def load_orders(self):
         try:
@@ -76,9 +183,9 @@ class AppC(tk.Tk):
                 iid = str(o["id"])
                 self._orders_by_iid[iid] = o
                 key = (
-                    f"Наряд id={o['id']} | зона {o['zone_code']} | редакция grid={o['grid_revision_id']} "
+                    f"Наряд id={o['id']} | зона {o['zone_code']} | сетка id={o['grid_revision_id']} "
                     f"(ред.{o['revision_no']}, {o['orientation']}, {o['rows_count']}×{o['cols_count']}) | "
-                    f"статус {o['status']} | занято {o['occupied_count']}, подтв. {o['confirmed_count']}, без питания {o['no_power_count']}"
+                    f"{o['status']} | занято {o['occupied_count']}, подтв. {o['confirmed_count']}, без питания {o['no_power_count']}"
                 )
                 vals.append(key)
             self.c1_order_combo["values"] = vals
@@ -100,22 +207,19 @@ class AppC(tk.Tk):
             od = plan["order"]
             edit_text = "открыт для правок" if plan["editable"] else "ЗАКРЫТ для правок (устаревшее основание)"
             self.c1_context_var.set(
-                f"Зона {od['zone_code']} | наряд id={od['id']} | основание grid={plan['basis_version']} | "
+                f"Зона {od['zone_code']} | наряд id={od['id']} | основание сетки id={plan['basis_version']} | "
                 f"статус наряда: {od['status']} ({edit_text})"
             )
-            self.top_var.set(
-                f"Профиль: Монтажник (C) | Зона {od['zone_code']} | Наряд {od['id']} | {od['status']}"
-            )
+            self.top_var.set(f"Профиль: Монтажник | Зона {od['zone_code']} | Наряд {od['id']} ({od['status']})")
             self.render_c1_grid(plan)
             self.c1_route_text.delete("1.0", "end")
+            closed_list = [c["address"] for c in plan["cells"] if c["is_closed_position"]]
             self.c1_route_text.insert(
                 "1.0",
-                f"Текстовое представление маршрута обхода (чередование направления по рядам):\n"
-                f"{plan['route_text']}\n\n"
+                f"Маршрут обхода (чередование направления по рядам):\n{plan['route_text']}\n\n"
                 f"Точка питания в V1: колонка {plan['power_point_col']} в каждом ряду.\n"
-                f"Закрытые позиции (нет питания или возврат без питания): "
-                f"{[c['address'] for c in plan['cells'] if c['is_closed_position']] or 'нет'}\n"
-                f"Статус правок: {'разрешены' if plan['editable'] else 'заблокированы (наряд закрыт)'}"
+                f"Закрытые позиции (нет питания или возврат): {', '.join(closed_list) or 'нет'}\n"
+                f"Правки: {'разрешены' if plan['editable'] else 'ЗАБЛОКИРОВАНЫ (наряд закрыт)'}",
             )
             self.refresh_addresses_for_selected_order()
             self.refresh_c3_overlay()
@@ -136,61 +240,73 @@ class AppC(tk.Tk):
                 if not cell:
                     continue
                 addr = cell["address"]
+                bg = "#f1f5f9"
+                fg = "#475569"
+                border = "#cbd5e1"
                 if cell["status"] == "occupied":
                     route = cell.get("route_index")
                     ex = cell.get("exhibitor_code") or ""
                     pwr = "⚡" if cell.get("has_power") else "нет⚡"
-                    status_parts = [f"#{route}", addr, pwr, ex]
+                    parts = [f"#{route}  Адрес {addr}", f"{ex} ({pwr})"]
                     if cell.get("result_decision"):
-                        status_parts.append(cell["result_decision"])
+                        parts.append(f"решение: {cell['result_decision']}")
                     if cell.get("is_closed_position"):
-                        status_parts.append("ЗАКРЫТО")
+                        parts.append("ЗАКРЫТО / НЕТ ПИТАНИЯ")
+                    text = "\n".join(parts)
+                    if cell.get("is_closed_position") or cell.get("result_decision") == "no_power":
+                        bg, fg, border = "#fee2e2", "#991b1b", "#fca5a5"
+                    elif cell.get("result_decision") == "confirmed":
+                        bg, fg, border = "#dcfce7", "#166534", "#86efac"
+                    elif cell.get("has_power") and cell.get("needs_power"):
+                        bg, fg, border = "#f0fdf4", "#166534", "#86efac"
+                    else:
+                        bg, fg, border = "#fef3c7", "#92400e", "#fcd34d"
                 else:
-                    status_parts = [addr, "свободно"]
-                text = "\n".join(status_parts)
-                bg = "#ffffff"
-                if cell["status"] != "occupied":
-                    bg = "#eeeeee"
-                elif cell.get("is_closed_position") or cell.get("result_decision") == "no_power":
-                    bg = "#f5c2c2"
-                elif cell.get("result_decision") == "confirmed":
-                    bg = "#c2e5c2"
-                elif cell.get("has_power") and cell.get("needs_power"):
-                    bg = "#fff4c2"
+                    text = f"Адрес {addr}\nсвободно"
                 lbl = tk.Label(
                     self.c1_grid_frame,
                     text=text,
-                    width=16,
+                    width=22,
                     height=4,
-                    relief="groove",
+                    relief="solid",
+                    bd=1,
                     bg=bg,
+                    fg=fg,
+                    font=("Segoe UI", 8, "bold"),
                     justify="center",
                 )
-                lbl.grid(row=r, column=c, padx=4, pady=4)
+                lbl.grid(row=r, column=c, padx=5, pady=5, sticky="nsew")
                 self.cell_widgets[(r, c)] = lbl
+        for c in range(1, cols + 1):
+            self.c1_grid_frame.grid_columnconfigure(c, weight=1)
 
-    # ---------- C2. Наряд на сборку ----------
+    # ---------- C2 ----------
     def _build_c2(self):
         f = self.tab_c2
-        top = ttk.LabelFrame(f, text="Подтверждение монтажа по адресу (площадь и питание)", padding=8)
-        top.pack(fill="x", padx=8, pady=8)
+        top = ttk.LabelFrame(f, text="Подтверждение монтажа по адресу (проверка площади и питания)", style="Card.TLabelframe", padding=10)
+        top.pack(fill="x", padx=4, pady=(4, 8))
 
         ttk.Label(top, text="Занятый адрес:").grid(row=0, column=0, sticky="w", padx=4, pady=4)
-        self.c2_address_combo = ttk.Combobox(top, state="readonly", width=36)
+        self.c2_address_combo = ttk.Combobox(top, state="readonly", width=64)
         self.c2_address_combo.grid(row=0, column=1, columnspan=2, sticky="w", padx=4)
 
-        ttk.Label(top, text="Комментарий:").grid(row=1, column=0, sticky="w", padx=4)
+        ttk.Label(top, text="Комментарий:").grid(row=1, column=0, sticky="w", padx=4, pady=4)
         self.c2_comment_var = tk.StringVar(value="Площадь и питание проверены")
-        ttk.Entry(top, textvariable=self.c2_comment_var, width=46).grid(row=1, column=1, columnspan=2, sticky="w", padx=4)
+        ttk.Entry(top, textvariable=self.c2_comment_var, width=56).grid(row=1, column=1, columnspan=2, sticky="w", padx=4)
 
-        ttk.Button(top, text="Подтвердить монтаж", command=self.c2_confirm).grid(row=2, column=0, sticky="w", padx=4, pady=6)
-        ttk.Button(top, text="Проверить: вернуть без питания (в C3)", command=self.c2_to_c3).grid(row=2, column=1, sticky="w", padx=4, pady=6)
+        bar = ttk.Frame(top)
+        bar.grid(row=2, column=0, columnspan=3, sticky="w", padx=4, pady=8)
+        ttk.Button(bar, text="Подтвердить монтаж", style="Accent.TButton", command=self.c2_confirm).pack(side="left", padx=(0, 8))
+        ttk.Button(bar, text="Перейти в C3: вернуть без питания", command=self.c2_to_c3).pack(side="left")
 
         self.c2_info_var = tk.StringVar(value="Выберите адрес")
-        ttk.Label(f, textvariable=self.c2_info_var, padding=(8, 4), justify="left").pack(anchor="w")
+        ttk.Label(f, textvariable=self.c2_info_var, style="Muted.TLabel", padding=(6, 4)).pack(anchor="w")
 
-        self.c2_result_text = tk.Text(f, height=12, wrap="word")
-        self.c2_result_text.pack(fill="both", expand=True, padx=8, pady=4)
+        res_card = ttk.LabelFrame(f, text="Результат операции", style="Card.TLabelframe", padding=6)
+        res_card.pack(fill="both", expand=True, padx=4, pady=4)
+        self.c2_result_text = tk.Text(res_card, height=12)
+        style_text(self.c2_result_text)
+        self.c2_result_text.pack(fill="both", expand=True)
 
     def refresh_addresses_for_selected_order(self):
         if not self.current_plan:
@@ -200,19 +316,21 @@ class AppC(tk.Tk):
         self._c2_cells_by_key = {}
         for c in occupied:
             key = (
-                f"{c['address']} | {c['exhibitor_code']} {c['exhibitor_name']} | "
-                f"питание: {'есть' if c['has_power'] else 'нет'} | "
-                f"нужно: {'да' if c['needs_power'] else 'нет'} | "
+                f"Адрес {c['address']} | {c['exhibitor_code']} {c['exhibitor_name']} | "
+                f"питание: {'есть' if c['has_power'] else 'нет'} | нужно: {'да' if c['needs_power'] else 'нет'} | "
                 f"решение: {c['result_decision'] or 'нет'}"
             )
             self._c2_cells_by_key[key] = c
             vals.append(key)
         self.c2_address_combo["values"] = vals
+        self.c3_address_combo["values"] = vals
         if vals and self.c2_address_combo.current() < 0:
             self.c2_address_combo.current(0)
+        if vals and self.c3_address_combo.current() < 0:
+            self.c3_address_combo.current(0)
         self.c2_info_var.set(
             f"Текущий наряд id={self.current_order['id']}, статус {self.current_order['status']}. "
-            f"Правки {'разрешены' if self.current_plan['editable'] else 'ЗАПРЕЩЕНЫ: наряд закрыт'}."
+            f"Правки: {'разрешены' if self.current_plan['editable'] else 'ЗАПРЕЩЕНЫ (наряд закрыт)'}."
         )
 
     def c2_confirm(self):
@@ -241,13 +359,12 @@ class AppC(tk.Tk):
             self.c2_result_text.delete("1.0", "end")
             self.c2_result_text.insert("1.0", f"Монтаж подтверждён:\n{res}\n")
             self.c1_load_plan()
-            self.refresh_addresses_for_selected_order()
         except api.ApiError as e:
             self.c2_result_text.delete("1.0", "end")
             self.c2_result_text.insert(
                 "1.0",
                 f"Отказ подтверждения: {e}\nДетали: {e.payload}\n"
-                f"Если у адреса нет питания, используйте вкладку C3 «Вернуть место без питания»."
+                f"Если у адреса нет питания, используйте вкладку C3 «Вернуть место без питания».",
             )
 
     def c2_to_c3(self):
@@ -256,29 +373,32 @@ class AppC(tk.Tk):
             self.c3_address_combo.set(key)
         self.notebook.select(self.tab_c3)
 
-    # ---------- C3. Замечания ----------
+    # ---------- C3 ----------
     def _build_c3(self):
         f = self.tab_c3
-        top = ttk.LabelFrame(f, text="Замечания: вернуть место без питания", padding=8)
-        top.pack(fill="x", padx=8, pady=8)
+        top = ttk.LabelFrame(f, text="Замечания монтажника: вернуть место без питания в B", style="Card.TLabelframe", padding=10)
+        top.pack(fill="x", padx=4, pady=(4, 8))
 
-        ttk.Label(top, text="Адрес:").grid(row=0, column=0, sticky="w", padx=4)
-        self.c3_address_combo = ttk.Combobox(top, state="readonly", width=46)
+        ttk.Label(top, text="Адрес:").grid(row=0, column=0, sticky="w", padx=4, pady=4)
+        self.c3_address_combo = ttk.Combobox(top, state="readonly", width=64)
         self.c3_address_combo.grid(row=0, column=1, columnspan=2, sticky="w", padx=4)
 
-        ttk.Label(top, text="Причина / замечание:").grid(row=1, column=0, sticky="w", padx=4)
+        ttk.Label(top, text="Причина / замечание:").grid(row=1, column=0, sticky="w", padx=4, pady=4)
         self.c3_comment_var = tk.StringVar(value="Точка питания недоступна")
-        ttk.Entry(top, textvariable=self.c3_comment_var, width=50).grid(row=1, column=1, columnspan=2, sticky="w", padx=4)
+        ttk.Entry(top, textvariable=self.c3_comment_var, width=58).grid(row=1, column=1, columnspan=2, sticky="w", padx=4)
 
-        ttk.Button(top, text="Вернуть место без питания в B", command=self.c3_return_no_power).grid(
-            row=2, column=0, columnspan=2, sticky="w", padx=4, pady=6
+        ttk.Button(top, text="Вернуть место без питания в B", style="Danger.TButton", command=self.c3_return_no_power).grid(
+            row=2, column=0, columnspan=2, sticky="w", padx=4, pady=8
         )
 
         self.c3_overlay_var = tk.StringVar(value="")
-        ttk.Label(f, textvariable=self.c3_overlay_var, padding=(8, 4), foreground="#224488").pack(anchor="w")
+        ttk.Label(f, textvariable=self.c3_overlay_var, style="Muted.TLabel", padding=(6, 4), wraplength=1100).pack(anchor="w")
 
-        self.c3_result_text = tk.Text(f, height=12, wrap="word")
-        self.c3_result_text.pack(fill="both", expand=True, padx=8, pady=4)
+        res_card = ttk.LabelFrame(f, text="Сопоставление короткого пути и закрытых позиций / результат", style="Card.TLabelframe", padding=6)
+        res_card.pack(fill="both", expand=True, padx=4, pady=4)
+        self.c3_result_text = tk.Text(res_card, height=12)
+        style_text(self.c3_result_text)
+        self.c3_result_text.pack(fill="both", expand=True)
 
     def refresh_c3_overlay(self):
         if not self.current_plan:
@@ -287,9 +407,9 @@ class AppC(tk.Tk):
         route = self.current_plan["route_order"]
         closed = [c["address"] for c in self.current_plan["cells"] if c["is_closed_position"]]
         self.c3_overlay_var.set(
-            f"Короткий путь (маршрут обхода): {route or 'нет'}. "
-            f"Фактически закрытые позиции: {closed or 'нет'}. "
-            f"Правки: {'разрешены' if self.current_plan['editable'] else 'заблокированы'}."
+            f"Короткий путь (маршрут обхода): {', '.join(route) or 'нет'} | "
+            f"Фактически закрытые позиции: {', '.join(closed) or 'нет'} | "
+            f"Правки: {'разрешены' if self.current_plan['editable'] else 'заблокированы'}"
         )
 
     def c3_return_no_power(self):
@@ -321,70 +441,70 @@ class AppC(tk.Tk):
             self.c3_result_text.insert(
                 "1.0",
                 f"Место возвращено без питания:\n{res}\n"
-                f"Координаты и решение отправлены в B; ожидайте публикацию замены."
+                f"Координаты и решение отправлены в B; ожидайте публикацию замены.",
             )
             self.c1_load_plan()
-            self.refresh_addresses_for_selected_order()
-            self.refresh_c3_overlay()
         except api.ApiError as e:
             messagebox.showerror("C3", str(e))
 
-    # ---------- C4. Сданные зоны ----------
+    # ---------- C4 ----------
     def _build_c4(self):
         f = self.tab_c4
-        top = ttk.Frame(f, padding=8)
-        top.pack(fill="x")
-        self.c4_only_decision_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(top, text="Только зоны с адресами, требующими решения", variable=self.c4_only_decision_var).pack(side="left", padx=4)
-        ttk.Label(top, text="Зона:").pack(side="left", padx=4)
-        self.c4_zone_filter_var = tk.StringVar(value="")
-        ttk.Entry(top, textvariable=self.c4_zone_filter_var, width=8).pack(side="left", padx=4)
-        ttk.Button(top, text="Обновить сводку", command=self.load_c4).pack(side="left", padx=4)
+        top = ttk.LabelFrame(f, text="Отбор сводки и сохранение кода отбора для выгрузки в B", style="Card.TLabelframe", padding=10)
+        top.pack(fill="x", padx=4, pady=(4, 8))
 
-        ttk.Label(top, text="Код отбора:").pack(side="left", padx=8)
+        self.c4_only_decision_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text="Только зоны с адресами, требующими решения", variable=self.c4_only_decision_var).pack(
+            side="left", padx=4
+        )
+        ttk.Label(top, text="Зона:").pack(side="left", padx=(10, 4))
+        self.c4_zone_filter_var = tk.StringVar(value="")
+        ttk.Entry(top, textvariable=self.c4_zone_filter_var, width=8).pack(side="left", padx=2)
+        ttk.Button(top, text="Обновить сводку", style="Accent.TButton", command=self.load_c4).pack(side="left", padx=6)
+
+        ttk.Label(top, text="Код отбора:").pack(side="left", padx=(14, 4))
         self.c4_filter_code_var = tk.StringVar(value="FILTER-H1")
-        ttk.Entry(top, textvariable=self.c4_filter_code_var, width=14).pack(side="left", padx=4)
-        ttk.Button(top, text="Сохранить отбор", command=self.c4_save_filter).pack(side="left", padx=4)
+        ttk.Entry(top, textvariable=self.c4_filter_code_var, width=14).pack(side="left", padx=2)
+        ttk.Button(top, text="Сохранить отбор", command=self.c4_save_filter).pack(side="left", padx=6)
 
         self.c4_summary_var = tk.StringVar(value="Нажмите «Обновить сводку»")
-        ttk.Label(f, textvariable=self.c4_summary_var, padding=(8, 4), justify="left").pack(anchor="w")
+        ttk.Label(f, textvariable=self.c4_summary_var, style="Muted.TLabel", padding=(6, 4)).pack(anchor="w")
 
-        cols = ("zone", "order_id", "order_status", "occupied", "confirmed", "no_power", "blocking", "accepted")
-        self.c4_tree = ttk.Treeview(f, columns=cols, show="headings", height=8)
-        for c, t, w in [
-            ("zone", "Зона", 60),
-            ("order_id", "Наряд", 60),
-            ("order_status", "Статус наряда", 100),
-            ("occupied", "Занято", 70),
-            ("confirmed", "Подтв.", 70),
-            ("no_power", "Без питания", 90),
-            ("blocking", "Мешающие адреса", 220),
-            ("accepted", "Сдано", 70),
-        ]:
-            self.c4_tree.heading(c, text=t)
-            self.c4_tree.column(c, width=w, anchor="w")
-        self.c4_tree.pack(fill="both", expand=True, padx=8, pady=4)
+        frame, self.c4_tree = make_striped_tree(
+            f,
+            [
+                ("zone", "Зона", 60),
+                ("order_id", "Наряд", 60),
+                ("order_status", "Статус наряда", 100),
+                ("occupied", "Занято", 70),
+                ("confirmed", "Подтв.", 70),
+                ("no_power", "Без питания", 90),
+                ("blocking", "Мешающие адреса", 220),
+                ("accepted", "Сдано", 70),
+            ],
+            height=7,
+        )
+        frame.pack(fill="both", expand=True, padx=4, pady=4)
         self.c4_tree.bind("<<TreeviewSelect>>", self.on_c4_zone_select)
 
-        ttk.Label(f, text="Первичные строки выбранной зоны (адреса, требующие решения):").pack(anchor="w", padx=8)
-        self.c4_details_tree = ttk.Treeview(
-            f, columns=("address", "exhibitor", "needs_power", "has_power", "decision"), show="headings", height=6
+        det_card = ttk.LabelFrame(f, text="Первичные строки выбранной зоны (адреса, требующие решения)", style="Card.TLabelframe", padding=6)
+        det_card.pack(fill="x", padx=4, pady=4)
+        det_frame, self.c4_details_tree = make_striped_tree(
+            det_card,
+            [
+                ("address", "Адрес", 80),
+                ("exhibitor", "Экспонент", 220),
+                ("needs_power", "Нужно питание", 110),
+                ("has_power", "Есть питание", 110),
+                ("decision", "Решение C", 110),
+            ],
+            height=5,
         )
-        for c, t, w in [
-            ("address", "Адрес", 80),
-            ("exhibitor", "Экспонент", 200),
-            ("needs_power", "Нужно питание", 100),
-            ("has_power", "Есть питание", 100),
-            ("decision", "Решение C", 100),
-        ]:
-            self.c4_details_tree.heading(c, text=t)
-            self.c4_details_tree.column(c, width=w, anchor="w")
-        self.c4_details_tree.pack(fill="x", padx=8, pady=4)
+        det_frame.pack(fill="x", expand=True)
 
-        self.c4_summary_text = tk.Text(f, height=6, wrap="word")
-        self.c4_summary_text.pack(fill="x", padx=8, pady=4)
-        self._c4_summary_by_zone = {}
-        self._c4_snapshot_id = ""
+        self.c4_summary_text = tk.Text(f, height=5)
+        style_text(self.c4_summary_text)
+        self.c4_summary_text.pack(fill="x", padx=4, pady=4)
 
     def on_c4_zone_select(self, _event=None):
         sel = self.c4_tree.selection()
@@ -395,10 +515,11 @@ class AppC(tk.Tk):
         self.c4_details_tree.delete(*self.c4_details_tree.get_children())
         if not zdata:
             return
-        for d in zdata.get("decision_details", []):
+        for idx, d in enumerate(zdata.get("decision_details", [])):
             self.c4_details_tree.insert(
                 "",
                 "end",
+                tags=("even" if idx % 2 == 0 else "odd",),
                 values=(
                     d["address"],
                     f"{d.get('exhibitor_code') or ''} {d.get('exhibitor_name') or ''}".strip(),
@@ -422,7 +543,7 @@ class AppC(tk.Tk):
                     "zone_code": self.c4_zone_filter_var.get().strip() or None,
                 },
             )
-            messagebox.showinfo("C4", f"Отбор сохранён под кодом {res['code']}. Теперь его можно загрузить в B для report.csv.")
+            messagebox.showinfo("C4", f"Отбор сохранён под кодом {res['code']}. Его можно указать в B6 для report.csv.")
         except api.ApiError as e:
             messagebox.showerror("C4", str(e))
 
@@ -436,7 +557,7 @@ class AppC(tk.Tk):
             self._c4_snapshot_id = summary_resp.get("snapshot_id", "")
             self._c4_summary_by_zone = {s["zone_code"]: s for s in summary}
             self.c4_tree.delete(*self.c4_tree.get_children())
-            for z in handed:
+            for idx, z in enumerate(handed):
                 if self.c4_zone_filter_var.get().strip() and z["zone_code"] != self.c4_zone_filter_var.get().strip():
                     continue
                 if self.c4_only_decision_var.get() and not z["blocking_addresses"]:
@@ -444,6 +565,7 @@ class AppC(tk.Tk):
                 self.c4_tree.insert(
                     "",
                     "end",
+                    tags=("even" if idx % 2 == 0 else "odd",),
                     values=(
                         z["zone_code"],
                         z["order_id"],
@@ -455,16 +577,14 @@ class AppC(tk.Tk):
                         "да" if z["accepted"] else "нет",
                     ),
                 )
-            self.c4_summary_var.set(
-                f"Снимок {self._c4_snapshot_id} | строк в сводке: {len(summary)}"
-            )
+            self.c4_summary_var.set(f"Снимок {self._c4_snapshot_id} | строк в сводке: {len(summary)}")
             self.c4_summary_text.delete("1.0", "end")
             lines = []
             for s in summary:
                 lines.append(
-                    f"Зона {s['zone_code']}: старая {s['old_capacity']} / новая {s['new_capacity']} мест, "
+                    f"Зона {s['zone_code']}: старая вместимость {s['old_capacity']} / новая {s['new_capacity']} мест, "
                     f"занято {s['occupied']}, свободно {s['free']}, "
-                    f"требуют решения: {s['addresses_requiring_decision'] or 'нет'}"
+                    f"требуют решения: {', '.join(s['addresses_requiring_decision']) or 'нет'}"
                 )
             self.c4_summary_text.insert("1.0", "\n".join(lines))
         except api.ApiError as e:
