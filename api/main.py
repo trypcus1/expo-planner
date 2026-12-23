@@ -882,29 +882,61 @@ def get_history(
     entity_type: Optional[str] = None,
     entity_id: Optional[str] = None,
     search: Optional[str] = None,
-    limit: int = 100,
+    page: int = 1,
+    page_size: int = 20,
+    sort_by: str = "event_id",
+    sort_dir: str = "asc",
 ):
     conn = get_connection()
     try:
-        sql = """SELECT ev.*, cl.action AS command_action, cl.status AS command_status,
-                        cl.payload_json AS command_payload_json, cl.response_json AS command_response_json
-                 FROM event_log ev
-                 LEFT JOIN command_log cl ON cl.command_id = ev.command_id
-                 WHERE 1=1"""
+        page = max(1, int(page or 1))
+        page_size = max(1, min(int(page_size or 20), 200))
+        sort_map = {
+            "event_id": "ev.event_id",
+            "occurred_at": "ev.occurred_at",
+        }
+        order_col = sort_map.get(sort_by, "ev.event_id")
+        direction = "DESC" if str(sort_dir).lower() == "desc" else "ASC"
+
+        where = " WHERE 1=1"
         params = []
         if entity_type:
-            sql += " AND ev.entity_type=?"
+            where += " AND ev.entity_type=?"
             params.append(entity_type)
         if entity_id:
-            sql += " AND (ev.entity_id=? OR ev.new_state_json LIKE ? OR ev.old_state_json LIKE ?)"
+            where += " AND (ev.entity_id=? OR ev.new_state_json LIKE ? OR ev.old_state_json LIKE ?)"
             params.extend([entity_id, f"%{entity_id}%", f"%{entity_id}%"])
         if search:
-            sql += " AND (ev.entity_id LIKE ? OR ev.action LIKE ? OR ev.new_state_json LIKE ? OR ev.old_state_json LIKE ?)"
+            where += " AND (ev.entity_id LIKE ? OR ev.action LIKE ? OR ev.new_state_json LIKE ? OR ev.old_state_json LIKE ?)"
             params.extend([f"%{search}%"] * 4)
-        sql += " ORDER BY ev.event_id ASC LIMIT ?"
-        params.append(limit)
-        events = [dict(r) for r in conn.execute(sql, params)]
-        return {"events": events, "count": len(events)}
+
+        total_count = conn.execute(
+            f"SELECT COUNT(*) FROM event_log ev {where}",
+            params,
+        ).fetchone()[0]
+        total_pages = max(1, (total_count + page_size - 1) // page_size)
+        if page > total_pages:
+            page = total_pages
+        offset = (page - 1) * page_size
+
+        sql = f"""SELECT ev.*, cl.action AS command_action, cl.status AS command_status,
+                         cl.payload_json AS command_payload_json, cl.response_json AS command_response_json
+                  FROM event_log ev
+                  LEFT JOIN command_log cl ON cl.command_id = ev.command_id
+                  {where}
+                  ORDER BY {order_col} {direction}, ev.event_id {direction}
+                  LIMIT ? OFFSET ?"""
+        events = [dict(r) for r in conn.execute(sql, params + [page_size, offset])]
+        return {
+            "events": events,
+            "count": len(events),
+            "total_count": total_count,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "sort_by": sort_by,
+            "sort_dir": direction.lower(),
+        }
     finally:
         conn.close()
 

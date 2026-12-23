@@ -93,8 +93,21 @@ def approve_case(case_id: int, payload: dict):
     return _request("POST", f"/api/v1/b/cases/{case_id}/approve", payload=payload)
 
 
-def get_history(entity_type=None, entity_id=None, search=None, limit=100):
-    params = {"limit": limit}
+def get_history(
+    entity_type=None,
+    entity_id=None,
+    search=None,
+    page: int = 1,
+    page_size: int = 20,
+    sort_by: str = "event_id",
+    sort_dir: str = "asc",
+):
+    params = {
+        "page": page,
+        "page_size": page_size,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir,
+    }
     if entity_type:
         params["entity_type"] = entity_type
     if entity_id:

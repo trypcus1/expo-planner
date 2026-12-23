@@ -30,3 +30,7 @@ client_a/draft.json
 build/
 dist/
 *.log
+
+# Тесты и резерв
+api/backups/
+api/mass_test.db

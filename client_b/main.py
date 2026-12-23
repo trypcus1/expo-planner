@@ -703,21 +703,55 @@ class AppB(tk.Tk):
     # ---------- B4 ----------
     def _build_b4(self):
         f = self.tab_b4
-        top = ttk.LabelFrame(f, text="Фильтр истории операций", style="Card.TLabelframe", padding=10)
+        top = ttk.LabelFrame(f, text="Фильтр, сортировка и постраничный вывод истории (20 строк)", style="Card.TLabelframe", padding=10)
         top.pack(fill="x", padx=4, pady=(4, 6))
 
-        ttk.Label(top, text="Тип объекта:").pack(side="left", padx=4)
+        row1 = ttk.Frame(top)
+        row1.pack(fill="x", pady=2)
+        ttk.Label(row1, text="Тип объекта:").pack(side="left", padx=4)
         self.b4_type_var = tk.StringVar(value="")
-        ttk.Combobox(top, textvariable=self.b4_type_var, values=["", "assignment", "case_record", "mount_result", "grid_revision", "import_log"], width=16).pack(
-            side="left", padx=4
-        )
-        ttk.Label(top, text="Ключ / ID:").pack(side="left", padx=4)
+        ttk.Combobox(
+            row1,
+            textvariable=self.b4_type_var,
+            values=["", "assignment", "case_record", "mount_result", "grid_revision", "import_log"],
+            width=16,
+        ).pack(side="left", padx=4)
+        ttk.Label(row1, text="Ключ / ID:").pack(side="left", padx=4)
         self.b4_entity_var = tk.StringVar()
-        ttk.Entry(top, textvariable=self.b4_entity_var, width=16).pack(side="left", padx=4)
-        ttk.Label(top, text="Поиск:").pack(side="left", padx=4)
+        ttk.Entry(row1, textvariable=self.b4_entity_var, width=14).pack(side="left", padx=4)
+        ttk.Label(row1, text="Поиск:").pack(side="left", padx=4)
         self.b4_search_var = tk.StringVar()
-        ttk.Entry(top, textvariable=self.b4_search_var, width=20).pack(side="left", padx=4)
-        ttk.Button(top, text="Загрузить историю", style="Accent.TButton", command=self.load_b4_history).pack(side="left", padx=6)
+        ttk.Entry(row1, textvariable=self.b4_search_var, width=18).pack(side="left", padx=4)
+        ttk.Button(row1, text="Загрузить историю", style="Accent.TButton", command=lambda: self.load_b4_history(page=1)).pack(
+            side="left", padx=6
+        )
+
+        row2 = ttk.Frame(top)
+        row2.pack(fill="x", pady=2)
+        ttk.Label(row2, text="Сортировка:").pack(side="left", padx=4)
+        self.b4_sort_by_var = tk.StringVar(value="event_id")
+        ttk.Combobox(
+            row2, textvariable=self.b4_sort_by_var, values=["event_id", "occurred_at"], width=14, state="readonly"
+        ).pack(side="left", padx=4)
+        self.b4_sort_dir_var = tk.StringVar(value="asc")
+        ttk.Combobox(
+            row2, textvariable=self.b4_sort_dir_var, values=["asc", "desc"], width=8, state="readonly"
+        ).pack(side="left", padx=4)
+
+        ttk.Label(row2, text="Строк на странице:").pack(side="left", padx=(10, 4))
+        self.b4_page_size_var = tk.StringVar(value="20")
+        ttk.Entry(row2, textvariable=self.b4_page_size_var, width=5).pack(side="left", padx=2)
+
+        ttk.Button(row2, text="Назад", command=lambda: self.load_b4_history(step=-1)).pack(side="left", padx=(12, 4))
+        self.b4_page_label = tk.StringVar(value="Стр. 1 / 1")
+        ttk.Label(row2, textvariable=self.b4_page_label, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
+        ttk.Button(row2, text="Вперёд", command=lambda: self.load_b4_history(step=1)).pack(side="left", padx=4)
+
+        self.b4_page = 1
+        self.b4_total_pages = 1
+
+        self.b4_load_info = tk.StringVar(value="")
+        ttk.Label(f, textvariable=self.b4_load_info, style="Muted.TLabel", padding=(6, 2)).pack(anchor="w")
 
         frame, self.b4_tree = make_striped_tree(
             f,
@@ -727,7 +761,7 @@ class AppB(tk.Tk):
                 ("actor", "Профиль", 110),
                 ("entity", "Объект", 150),
                 ("action", "Действие", 160),
-                ("reason", "Причина", 260),
+                ("reason", "Причина", 240),
                 ("cmd", "Команда", 130),
             ],
             height=10,
@@ -737,7 +771,7 @@ class AppB(tk.Tk):
 
         det_card = ttk.LabelFrame(f, text="Основание / снимок состояния выбранного события", style="Card.TLabelframe", padding=6)
         det_card.pack(fill="x", padx=4, pady=4)
-        self.b4_detail = tk.Text(det_card, height=8)
+        self.b4_detail = tk.Text(det_card, height=7)
         style_text(self.b4_detail)
         self.b4_detail.pack(fill="both", expand=True)
 
@@ -762,13 +796,43 @@ class AppB(tk.Tk):
             anchor="w", pady=4
         )
 
-    def load_b4_history(self):
+    def load_b4_history(self, page=None, step=0):
+        import time as _time
+
         try:
+            if page is not None:
+                self.b4_page = max(1, int(page))
+            elif step:
+                self.b4_page = max(1, self.b4_page + int(step))
+            else:
+                self.b4_page = max(1, self.b4_page)
+            try:
+                page_size = max(1, min(int(self.b4_page_size_var.get()), 200))
+            except ValueError:
+                page_size = 20
+                self.b4_page_size_var.set("20")
+
+            t0 = _time.perf_counter()
             data = api.get_history(
                 entity_type=self.b4_type_var.get() or None,
                 entity_id=self.b4_entity_var.get().strip() or None,
                 search=self.b4_search_var.get().strip() or None,
+                page=self.b4_page,
+                page_size=page_size,
+                sort_by=self.b4_sort_by_var.get(),
+                sort_dir=self.b4_sort_dir_var.get(),
             )
+            elapsed_ms = (_time.perf_counter() - t0) * 1000.0
+
+            self.b4_page = data.get("page", 1)
+            self.b4_total_pages = data.get("total_pages", 1)
+            self.b4_page_label.set(f"Стр. {self.b4_page} / {self.b4_total_pages}")
+            self.b4_load_info.set(
+                f"Загружено строк: {data.get('count', 0)} из {data.get('total_count', 0)} | "
+                f"страница {self.b4_page}/{self.b4_total_pages} (размер {data.get('page_size', page_size)}) | "
+                f"сортировка: {data.get('sort_by')} {data.get('sort_dir')} | время открытия: {elapsed_ms:.1f} мс"
+            )
+
             self.b4_tree.delete(*self.b4_tree.get_children())
             self._events_by_id = {}
             for idx, ev in enumerate(data["events"]):
