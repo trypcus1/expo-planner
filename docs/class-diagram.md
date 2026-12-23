@@ -1,7 +1,7 @@
-```markdown
+markdown
 # Диаграмма классов (V1)
 
-```mermaid
+mermaid
 classDiagram
     class Exhibition {
         +int id
