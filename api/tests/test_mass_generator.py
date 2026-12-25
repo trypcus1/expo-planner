@@ -10,8 +10,8 @@ def test_mass_generator_deterministic_and_ge_100_events():
     tmp2 = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
     tmp2.close()
 
-    res1 = generate_mass_dataset(tmp1.name, seed=12345, cases_count=30)
-    res2 = generate_mass_dataset(tmp2.name, seed=12345, cases_count=30)
+    res1 = generate_mass_dataset(tmp1.name, seed=12345, cases_count=40)
+    res2 = generate_mass_dataset(tmp2.name, seed=12345, cases_count=40)
 
     assert res1["events_created"] >= 100
     assert res2["events_created"] == res1["events_created"]
