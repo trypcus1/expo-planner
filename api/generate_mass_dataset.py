@@ -30,7 +30,7 @@ def _ensure_schema(db_path: Path):
     apply_v2_migration(db_path, skip_backup=True)
 
 
-def generate_mass_dataset(db_path: str | Path, seed: int = 20261224, cases_count: int = 30) -> dict:
+def generate_mass_dataset(db_path: str | Path, seed: int = 20261224, cases_count: int = 40) -> dict:
     path = Path(db_path)
     if path.exists():
         path.unlink()
@@ -86,6 +86,7 @@ def generate_mass_dataset(db_path: str | Path, seed: int = 20261224, cases_count
         cases_created = 0
         assignments_created = 0
         cmd_seq = 0
+        used_positions = set()
 
         for i in range(1, cases_count + 1):
             ex_id, ex_code, need_power = exhibitor_ids[i - 1]
@@ -196,13 +197,79 @@ def generate_mass_dataset(db_path: str | Path, seed: int = 20261224, cases_count
                     "UPDATE case_record SET state='returned', current_version=2, updated_at=? WHERE id=?",
                     (now_iso(offset + 20), case_id),
                 )
+                cmd_seq += 1
+                cmd_resub = f"mass-cmd-{seed}-{cmd_seq:04d}"
+                conn.execute(
+                    """INSERT INTO case_revision
+                       (case_id, version_no, seats_count, need_power, preferred_row, backup_row,
+                        payload_json, changed_fields_json, created_by, created_at)
+                       VALUES (?,2,?,?,?,?,?,?,?,?)""",
+                    (
+                        case_id,
+                        seats,
+                        need_power,
+                        min(6, rnd.randint(1, 6)),
+                        min(6, rnd.randint(1, 6)),
+                        str(payload),
+                        '["preferred_row","addresses"]',
+                        f"A:{ex_code}",
+                        now_iso(offset + 25),
+                    ),
+                )
+                conn.execute(
+                    """INSERT INTO command_log
+                       (command_id, case_id, actor, action, payload_json, response_json, status, created_at)
+                       VALUES (?,?,?,?,?,?,?,?)""",
+                    (
+                        cmd_resub,
+                        case_id,
+                        f"A:{ex_code}",
+                        "a_resubmit_revision",
+                        str({"expected_version": 2}),
+                        str({"state": "submitted", "current_version": 3}),
+                        "ok",
+                        now_iso(offset + 25),
+                    ),
+                )
+                conn.execute(
+                    """INSERT INTO event_log
+                       (occurred_at, actor_profile, entity_type, entity_id, action,
+                        old_state_json, new_state_json, reason, command_id)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (
+                        now_iso(offset + 25),
+                        f"A:{ex_code}",
+                        "case_record",
+                        str(case_id),
+                        "a_resubmit_revision",
+                        str({"state": "returned", "version": 2}),
+                        str({"state": "submitted", "version": 3}),
+                        "Исправление после замечания B",
+                        cmd_resub,
+                    ),
+                )
+                events_created += 1
+                conn.execute(
+                    "UPDATE case_record SET state='submitted', current_version=3, updated_at=? WHERE id=?",
+                    (now_iso(offset + 25), case_id),
+                )
 
             # Часть дел проводится и назначается на места
             if i % 2 == 1:
-                row_no = (i % 6) + 1
-                col_start = rnd.randint(1, 4)
-                for k in range(min(seats, 2)):
-                    col_no = col_start + k
+                candidates = []
+                for r in range(1, 7):
+                    for c in range(1, 6):
+                        if (r, c) not in used_positions:
+                            candidates.append((r, c))
+                rnd.shuffle(candidates)
+                seats_to_assign = min(seats, 2, len(candidates))
+                placed = []
+                for pos in candidates:
+                    if len(placed) >= seats_to_assign:
+                        break
+                    placed.append(pos)
+                for (row_no, col_no) in placed:
+                    used_positions.add((row_no, col_no))
                     conn.execute(
                         """INSERT INTO assignment
                            (grid_revision_id, row_no, col_no, exhibitor_id, status, created_at, case_id, pinned)
@@ -246,16 +313,18 @@ def generate_mass_dataset(db_path: str | Path, seed: int = 20261224, cases_count
                         ),
                     )
                     events_created += 1
-
-                conn.execute(
-                    "UPDATE case_record SET state='approved', current_version=3, updated_at=? WHERE id=?",
-                    (now_iso(offset + 35), case_id),
-                )
+                        
+                if placed:
+                    conn.execute(
+                        "UPDATE case_record SET state='approved', current_version=3, updated_at=? WHERE id=?",
+                        (now_iso(offset + 35), case_id),
+                    )
                 # Решение монтажника по некоторым делам
-                if i % 4 == 1:
+                if placed and i % 4 == 1:
+                    m_row, m_col = placed[0]
                     cmd_seq += 1
                     cmd_c = f"mass-cmd-{seed}-{cmd_seq:04d}"
-                    decision = "confirmed" if col_start == 1 else "no_power"
+                    decision = "confirmed" if m_col == 1 else "no_power"
                     conn.execute(
                         """INSERT INTO mount_result
                            (mount_order_id, grid_revision_id, row_no, col_no, exhibitor_id,
@@ -265,8 +334,8 @@ def generate_mass_dataset(db_path: str | Path, seed: int = 20261224, cases_count
                         (
                             grid_id,
                             grid_id,
-                            row_no,
-                            col_start,
+                            m_row,
+                            m_col,
                             ex_id,
                             decision,
                             "Синтетическое решение монтажника",
@@ -285,7 +354,7 @@ def generate_mass_dataset(db_path: str | Path, seed: int = 20261224, cases_count
                             case_id,
                             "C:installer",
                             "c_confirm" if decision == "confirmed" else "c_return_no_power",
-                            str({"address": f"{row_no}-{col_start}"}),
+                            str({"address": f"{m_row}-{m_col}"}),
                             str({"decision": decision}),
                             "ok",
                             now_iso(offset + 40),
@@ -303,13 +372,13 @@ def generate_mass_dataset(db_path: str | Path, seed: int = 20261224, cases_count
                             str(res_id),
                             "c_confirm_mount" if decision == "confirmed" else "c_return_no_power",
                             None,
-                            str({"decision": decision, "address": f"{row_no}-{col_start}"}),
+                            str({"decision": decision, "address": f"{m_row}-{m_col}"}),
                             "Синтетическое замечание по питанию" if decision == "no_power" else None,
                             cmd_c,
                         ),
                     )
                     events_created += 1
-
+                    
         conn.commit()
         return {
             "db_path": str(path),
